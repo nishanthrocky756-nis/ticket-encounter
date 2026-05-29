@@ -4,9 +4,13 @@ import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import { GoogleGenAI } from "@google/genai";
 import dotenv from "dotenv";
+import { fileURLToPath } from "url";
 
 // Load environment variables
 dotenv.config();
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 const PORT = 3000;
@@ -50,8 +54,44 @@ interface EmbeddingsCache {
   embeddings: { [key: string]: number[] }; // key is `row_${record.id}`
 }
 
-const KB_CSV_PATH = path.join(process.cwd(), "src", "data", "tickets_kb.csv");
-const CACHE_PATH = path.join(process.cwd(), "src", "data", "embeddings_cache.json");
+function getKBPath(): string {
+  const possiblePaths = [
+    path.join(process.cwd(), "src", "data", "tickets_kb.csv"),
+    path.join(process.cwd(), "data", "tickets_kb.csv"),
+    path.join(__dirname, "src", "data", "tickets_kb.csv"),
+    path.join(__dirname, "..", "src", "data", "tickets_kb.csv"),
+    path.join(__dirname, "..", "data", "tickets_kb.csv"),
+    path.join(__dirname, "tickets_kb.csv"),
+  ];
+  for (const p of possiblePaths) {
+    if (fs.existsSync(p)) {
+      console.log(`Found KB CSV file at: ${p}`);
+      return p;
+    }
+  }
+  return path.join(process.cwd(), "src", "data", "tickets_kb.csv");
+}
+
+function getCachePath(): string {
+  const possiblePaths = [
+    path.join(process.cwd(), "src", "data", "embeddings_cache.json"),
+    path.join(process.cwd(), "data", "embeddings_cache.json"),
+    path.join(__dirname, "src", "data", "embeddings_cache.json"),
+    path.join(__dirname, "..", "src", "data", "embeddings_cache.json"),
+    path.join(__dirname, "..", "data", "embeddings_cache.json"),
+    path.join(__dirname, "embeddings_cache.json"),
+  ];
+  for (const p of possiblePaths) {
+    if (fs.existsSync(p)) {
+      console.log(`Found Embeddings Cache file at: ${p}`);
+      return p;
+    }
+  }
+  return path.join(process.cwd(), "src", "data", "embeddings_cache.json");
+}
+
+const KB_CSV_PATH = getKBPath();
+const CACHE_PATH = getCachePath();
 
 let kbRecords: KBRecord[] = [];
 let embeddingCache: EmbeddingsCache = { version: "1.0", embeddings: {} };
@@ -62,10 +102,15 @@ let indexingStatus = {
   error: null as string | null,
 };
 
-// Ensure directories exist
-const dataDir = path.join(process.cwd(), "src", "data");
-if (!fs.existsSync(dataDir)) {
-  fs.mkdirSync(dataDir, { recursive: true });
+// Ensure directories exist safely without breaking in read-only serverless filesystems
+try {
+  const dataDir = path.dirname(CACHE_PATH);
+  if (!fs.existsSync(dataDir)) {
+    fs.mkdirSync(dataDir, { recursive: true });
+    console.log(`Created data directory successfully: ${dataDir}`);
+  }
+} catch (dirErr: any) {
+  console.warn("Could not create data directory (this is normal on read-only environments like Vercel serverless):", dirErr.message);
 }
 
 // Complete Custom CSV Parser to handle nested quotes correctly
@@ -377,6 +422,55 @@ if (ai) {
 // ==========================================
 // API Endpoints
 // ==========================================
+
+// Debug files, process, and memory parameters on Vercel
+app.get("/api/debug-files", (req, res) => {
+  try {
+    const cwd = process.cwd();
+    const serverFileDir = path.dirname(new URL(import.meta.url).pathname);
+    
+    const dirStructure: { [key: string]: string[] | string } = {};
+    
+    // Check root directory contents
+    if (fs.existsSync(cwd)) {
+      dirStructure["root"] = fs.readdirSync(cwd).slice(0, 30);
+    }
+    
+    // Check src directory contents
+    const srcPath = path.join(cwd, "src");
+    if (fs.existsSync(srcPath)) {
+      dirStructure["src"] = fs.readdirSync(srcPath).slice(0, 30);
+      
+      const dataPath = path.join(srcPath, "data");
+      if (fs.existsSync(dataPath)) {
+        dirStructure["src/data"] = fs.readdirSync(dataPath);
+      }
+    }
+
+    // Check api directory contents
+    const apiPath = path.join(cwd, "api");
+    if (fs.existsSync(apiPath)) {
+      dirStructure["api"] = fs.readdirSync(apiPath);
+    }
+    
+    res.json({
+      cwd,
+      serverFileDir,
+      envNodeEnv: process.env.NODE_ENV,
+      envVercel: process.env.VERCEL,
+      hasCsv: fs.existsSync(KB_CSV_PATH),
+      hasCache: fs.existsSync(CACHE_PATH),
+      csvPath: KB_CSV_PATH,
+      cachePath: CACHE_PATH,
+      kbRecordsLoaded: kbRecords.length,
+      indexingStatus,
+      cachedEmbeddingsCount: Object.keys(embeddingCache.embeddings).length,
+      directories: dirStructure,
+    });
+  } catch (err: any) {
+    res.status(500).json({ error: err.stack || err.message || String(err) });
+  }
+});
 
 // Get operational Index Health & Sync stats
 app.get("/api/index-status", (req, res) => {
