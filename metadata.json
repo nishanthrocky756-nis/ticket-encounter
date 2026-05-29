@@ -1,0 +1,6 @@
+{
+  "name": "AI SD Copilot",
+  "description": "An intelligent layer between an Excel-based Knowledge Base (KB) and the agent's ticket encounter, featuring ultra-fast persistent semantic search and contextual synthesis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

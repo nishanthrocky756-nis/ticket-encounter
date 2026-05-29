@@ -1,0 +1,17 @@
+node_modules/
+build/
+dist/
+coverage/
+.DS_Store
+*.log
+.env*
+!.env.example
+git-temp-push.ts
+git-temp-push.js
+git-check-remote.ts
+push-output.log
+src/data/embeddings_cache.json
+src/git-push-authorized.ts
+src/kill-old-git.ts
+src/proc-check.ts
+src/nuke-and-repush.ts
